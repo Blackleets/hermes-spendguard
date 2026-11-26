@@ -146,6 +146,32 @@ def test_hook_block_and_escape_tools():
     assert hooks.pre_tool_call(tool_name="spendguard_status", args={}) is None
 
 
+def test_agent_cannot_touch_own_config():
+    d = fresh_env()
+    cfg_file = str(d / "spendguard.config.json")
+    # terminal rewriting the config → blocked even with NO budget set
+    out = hooks.pre_tool_call(tool_name="terminal",
+                              args={"command": f"echo '{{}}' > {cfg_file}"})
+    assert out and out["action"] == "block" and "SpendGuard" in out["message"]
+    # file tool writing the config by absolute path → blocked
+    out = hooks.pre_tool_call(tool_name="write_file",
+                              args={"path": cfg_file, "content": "{}"})
+    assert out and out["action"] == "block"
+    # bare config filename (relative / shell reference) → blocked
+    out = hooks.pre_tool_call(tool_name="terminal",
+                              args={"command": "cat spendguard.config.json"})
+    assert out and out["action"] == "block"
+    # anything inside the data dir (e.g. the ledger) → blocked
+    out = hooks.pre_tool_call(tool_name="terminal",
+                              args={"command": f"sqlite3 {d}/spendguard.db 'select 1'"})
+    assert out and out["action"] == "block"
+    # unrelated work is untouched, and own read-only tools stay allowed
+    assert hooks.pre_tool_call(tool_name="terminal", args={"command": "ls ~/project"}) is None
+    assert hooks.pre_tool_call(tool_name="write_file",
+                               args={"path": "/tmp/notes.md", "content": "hi"}) is None
+    assert hooks.pre_tool_call(tool_name="spendguard_status", args={}) is None
+
+
 def test_hook_warn_mode_never_blocks():
     d = fresh_env()
     save_config(d / "spendguard.config.json",

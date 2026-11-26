@@ -6,6 +6,7 @@ the tab never calls a model and never touches a provider.
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -16,8 +17,27 @@ from fastapi.responses import JSONResponse
 router = APIRouter()
 
 _PLUGIN_ROOT = Path(__file__).parent.parent
-if str(_PLUGIN_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PLUGIN_ROOT))
+
+
+def _load_core() -> None:
+    """Load the plugin's `spendguard` core package from its folder WITHOUT
+    touching sys.path. Putting the plugin root on sys.path (let alone
+    first) would let the plugin's top-level modules (tools.py, hooks.py,
+    commands.py, schemas.py) shadow Hermes core packages of the same
+    name; loading by file location leaves the global import namespace
+    exactly as it was."""
+    if "spendguard" in sys.modules:
+        return
+    pkg_dir = _PLUGIN_ROOT / "spendguard"
+    spec = importlib.util.spec_from_file_location(
+        "spendguard", pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)])
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["spendguard"] = module
+    spec.loader.exec_module(module)
+
+
+_load_core()
 
 from spendguard import config as cfg_mod  # noqa: E402
 from spendguard import guard as guard_mod  # noqa: E402

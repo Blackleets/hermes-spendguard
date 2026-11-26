@@ -13,6 +13,11 @@ Enforcement:
                   further tool calls are blocked so a long turn cannot
                   keep looping and spending. SpendGuard's own read-only
                   tools stay allowed so the agent can still report status.
+                  ALWAYS (any budget state, any enforcement mode): file,
+                  terminal and any other tool calls whose arguments point
+                  at SpendGuard's own data dir or config file are blocked,
+                  so the agent cannot rewrite its own cap with file or
+                  terminal tools — budgets move only via /spendguard.
 
 A hook that crashes is logged and skipped by Hermes; every callback here
 also guards itself, because a policy hook must never break the agent.
@@ -27,13 +32,13 @@ try:  # loaded as a Hermes plugin package
     from .spendguard import guard as guard_mod
     from .spendguard import prices as prices_mod
     from .spendguard.ledger import Ledger
-    from .spendguard.paths import config_path, db_path
+    from .spendguard.paths import config_path, data_dir, db_path
 except ImportError:  # standalone / tests
     from spendguard import config as cfg_mod
     from spendguard import guard as guard_mod
     from spendguard import prices as prices_mod
     from spendguard.ledger import Ledger
-    from spendguard.paths import config_path, db_path
+    from spendguard.paths import config_path, data_dir, db_path
 
 logger = logging.getLogger(__name__)
 
@@ -124,10 +129,40 @@ def pre_llm_call(session_id=None, user_message=None, **kwargs):
         return None
 
 
+def _references_guard_data(args) -> bool:
+    """True when a tool call's arguments point at SpendGuard's own state:
+    the data dir, the ledger or the config file (by absolute path or by
+    the config's distinctive filename, which also catches relative and
+    shell-expanded references)."""
+    if args is None:
+        return False
+    try:
+        import json
+        blob = json.dumps(args, default=str)
+    except Exception:
+        blob = str(args)
+    blob = blob.lower()
+    needles = (
+        str(config_path()).lower(),
+        str(data_dir()).lower(),
+        "spendguard.config.json",
+    )
+    return any(n and n in blob for n in needles)
+
+
 def pre_tool_call(tool_name=None, args=None, **kwargs):
     try:
         if tool_name in OWN_TOOLS:
             return None
+        if _references_guard_data(args):
+            return {"action": "block",
+                    "message": ("💸 SpendGuard: that call points at SpendGuard's own "
+                                "config/data, which the agent may not read or rewrite "
+                                "with file or terminal tools — otherwise it could raise "
+                                "its own budget. Budgets change only via the human-typed "
+                                "/spendguard command (or the human editing the config "
+                                "file outside the agent). Use spendguard_status / "
+                                "spendguard_report to see the spend.")}
         cfg, st = _evaluate()
         if (st["over"] and cfg.get("enforcement", "hard") == "hard"
                 and cfg.get("strict_tools", True)):

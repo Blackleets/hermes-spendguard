@@ -1,13 +1,19 @@
 // Hermes SpendGuard — Desktop plugin (Hermes Desktop Plugin SDK, @hermes/plugin-sdk).
 // One ESM file, no build step. Adds a SpendGuard page + sidebar entry to the
-// native Hermes Desktop app. Data comes from the shared backend namespace
-// (/api/plugins/hermes-spendguard/) provided by dashboard/plugin_api.py.
+// native Hermes Desktop app. Data comes through ctx.rest — the Desktop
+// SDK's namespace-scoped REST door to the plugin's own FastAPI router
+// (dashboard/plugin_api.py, mounted at /api/plugins/hermes-spendguard/).
+// (host.fetchJSON is a web-dashboard API and throws on Desktop; ctx.rest
+// is the supported path here, same as the bundled Kanban plugin.)
 //
 // NOTE: this file is loaded uncompiled by Hermes Desktop, so UI is built
 // with jsx() calls, never JSX syntax (per the Desktop Plugin SDK docs).
 
-import { host, jsx, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import { jsx, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 import { useEffect, useState } from 'react'
+
+// Bound in register(ctx) below; the page only renders after registration.
+let rest = null
 
 function money(x) {
   if (x === null || x === undefined) return '—'
@@ -37,8 +43,8 @@ function SpendGuardPage() {
 
   useEffect(() => {
     let alive = true
-    host
-      .fetchJSON('/api/plugins/hermes-spendguard/status')
+    if (!rest) { setError('SpendGuard backend is not available in this context.'); return }
+    rest('/status')
       .then((res) => { if (alive) setData(res) })
       .catch(() => { if (alive) setError('Could not load SpendGuard status.') })
     return () => { alive = false }
@@ -68,6 +74,7 @@ export default {
   name: 'SpendGuard',
   defaultEnabled: true,
   register(ctx) {
+    rest = ctx.rest
     ctx.register({
       id: 'spendguard-page',
       area: ROUTES_AREA,
