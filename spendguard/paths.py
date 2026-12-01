@@ -23,7 +23,11 @@ def data_dir() -> Path:
         from plugins.plugin_storage import plugin_data_dir
         return Path(plugin_data_dir(PLUGIN_NAME))
     except Exception:
-        fallback = Path.home() / ".hermes" / "plugin-data" / PLUGIN_NAME
+        try:
+            from hermes_constants import get_hermes_home
+            fallback = Path(get_hermes_home()) / "plugin-data" / PLUGIN_NAME
+        except Exception:
+            fallback = Path.home() / ".hermes" / "plugin-data" / PLUGIN_NAME
         fallback.mkdir(parents=True, exist_ok=True)
         return fallback
 

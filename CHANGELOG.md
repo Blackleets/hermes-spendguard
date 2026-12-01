@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.2 — 2026-12-02
+
+Catalog re-review fixes (NousResearch/hermes-agent#149189):
+
+- The own-config guard now covers the other names for the same files,
+  so the description's promise holds: `pre_tool_call` also blocks
+  references to `spendguard.db` by bare filename, the
+  `plugin-data/hermes-spendguard` path segment in any form
+  (~, $HERMES_HOME, relative, glob), and terminal commands that would
+  disable, remove or uninstall the plugin itself
+  (`hermes plugins disable|remove|uninstall hermes-spendguard`).
+  Covered by `test_agent_cannot_reach_guard_data_by_other_names`.
+- Recommended: the paths fallback now resolves the Hermes home via
+  `hermes_constants.get_hermes_home()` instead of `Path.home()/".hermes"`.
+- Recommended: dropped the unread `config_schema` block from
+  `plugin.yaml` — the code reads only its own JSON config, so the
+  settings UI no longer shows knobs that do nothing.
+
 ## 0.1.1 — 2026-11-26
 
 Catalog review fixes (NousResearch/hermes-agent#149189):

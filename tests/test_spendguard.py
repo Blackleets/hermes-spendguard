@@ -172,6 +172,37 @@ def test_agent_cannot_touch_own_config():
     assert hooks.pre_tool_call(tool_name="spendguard_status", args={}) is None
 
 
+def test_agent_cannot_reach_guard_data_by_other_names():
+    fresh_env()
+    # ledger via the ~ form of the plugin-data path -> blocked
+    out = hooks.pre_tool_call(
+        tool_name="terminal",
+        args={"command": "rm ~/.hermes/plugin-data/hermes-spendguard/spendguard.db"})
+    assert out and out["action"] == "block"
+    # ledger via $HERMES_HOME and a glob -> blocked
+    out = hooks.pre_tool_call(
+        tool_name="terminal",
+        args={"command": "cp $HERMES_HOME/plugin-data/hermes-spendguard/*.db /tmp/x"})
+    assert out and out["action"] == "block"
+    # ledger by bare filename anywhere -> blocked
+    out = hooks.pre_tool_call(
+        tool_name="terminal",
+        args={"command": "find / -name spendguard.db -delete"})
+    assert out and out["action"] == "block"
+    # disabling/removing/uninstalling the plugin itself via the CLI -> blocked
+    for verb in ("disable", "remove", "uninstall"):
+        out = hooks.pre_tool_call(
+            tool_name="terminal",
+            args={"command": f"hermes plugins {verb} hermes-spendguard"})
+        assert out and out["action"] == "block", verb
+    # other plugins and read-only plugin commands are untouched
+    assert hooks.pre_tool_call(
+        tool_name="terminal", args={"command": "hermes plugins list"}) is None
+    assert hooks.pre_tool_call(
+        tool_name="terminal",
+        args={"command": "hermes plugins disable other-plugin"}) is None
+
+
 def test_hook_warn_mode_never_blocks():
     d = fresh_env()
     save_config(d / "spendguard.config.json",

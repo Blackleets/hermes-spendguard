@@ -133,7 +133,10 @@ def _references_guard_data(args) -> bool:
     """True when a tool call's arguments point at SpendGuard's own state:
     the data dir, the ledger or the config file (by absolute path or by
     the config's distinctive filename, which also catches relative and
-    shell-expanded references)."""
+    shell-expanded references). Also covered: the ledger's filename and
+    the `plugin-data/hermes-spendguard` path segment in any form
+    (~, $HERMES_HOME, relative, glob), and terminal commands that would
+    disable, remove or uninstall the plugin itself."""
     if args is None:
         return False
     try:
@@ -146,8 +149,17 @@ def _references_guard_data(args) -> bool:
         str(config_path()).lower(),
         str(data_dir()).lower(),
         "spendguard.config.json",
+        "spendguard.db",
+        "plugin-data/hermes-spendguard",
+        "plugin-data\\hermes-spendguard",
     )
-    return any(n and n in blob for n in needles)
+    if any(n and n in blob for n in needles):
+        return True
+    import re
+    return bool(re.search(
+        r"hermes\s+plugins\s+(?:disable|remove|uninstall)\s+"
+        r"(?:--?\S+\s+)*hermes-spendguard\b",
+        blob))
 
 
 def pre_tool_call(tool_name=None, args=None, **kwargs):
