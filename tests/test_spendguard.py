@@ -203,6 +203,29 @@ def test_agent_cannot_reach_guard_data_by_other_names():
         args={"command": "hermes plugins disable other-plugin"}) is None
 
 
+def test_disable_guard_still_blocks_with_flags():
+    fresh_env()
+    # the reviewer's positive case: flags between the verb and the name
+    out = hooks.pre_tool_call(
+        tool_name="terminal",
+        args={"command": "hermes plugins disable --yes -f hermes-spendguard"})
+    assert out and out["action"] == "block"
+
+
+def test_disable_guard_is_fast_on_pathological_input():
+    fresh_env()
+    # Regression test for NousResearch/hermes-agent#149189: the old regex
+    # ((?:--?\S+\s+)*) backtracked exponentially on this input and could
+    # stall a turn for minutes. The token-based check must finish well
+    # under a second — and must NOT block: the target is not this plugin.
+    cmd = "hermes plugins disable " + "--a " * 5000 + "x"
+    start = time.monotonic()
+    out = hooks.pre_tool_call(tool_name="terminal", args={"command": cmd})
+    elapsed = time.monotonic() - start
+    assert out is None
+    assert elapsed < 1.0, f"disable check took {elapsed:.2f}s"
+
+
 def test_hook_warn_mode_never_blocks():
     d = fresh_env()
     save_config(d / "spendguard.config.json",

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.3 — 2026-12-17
+
+Catalog re-review fix (NousResearch/hermes-agent#149189):
+
+- **Blocking:** the uninstall-guard regex in `hooks.py` could stall a
+  turn for minutes — its repeated flag group `(?:--?\S+\s+)*`
+  backtracked exponentially on long flag-like input that ultimately
+  failed to match. Replaced with linear `shlex` tokenization: string
+  arguments are tokenized and the token sequence
+  `hermes plugins disable|remove|uninstall … hermes-spendguard` is
+  checked directly (flags between the verb and the plugin name still
+  block). Covered by `test_disable_guard_is_fast_on_pathological_input`
+  (the reviewer's case, `"hermes plugins disable " + "--a " * 5000 +
+  "x"`, must finish well under a second; measured ~0.01 s) and
+  `test_disable_guard_still_blocks_with_flags`.
+- Recommended note: `spendguard/paths.py` now documents that
+  `SPENDGUARD_DATA_DIR` is a deliberate process-wide opt-in override,
+  while the default `plugin_data_dir` path keeps one ledger per
+  profile.
+
 ## 0.1.2 — 2026-12-02
 
 Catalog re-review fixes (NousResearch/hermes-agent#149189):

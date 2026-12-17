@@ -155,11 +155,57 @@ def _references_guard_data(args) -> bool:
     )
     if any(n and n in blob for n in needles):
         return True
+    return _command_disables_spendguard(args)
+
+
+def _command_disables_spendguard(args) -> bool:
+    """True when any string argument is a shell command that disables,
+    removes or uninstalls this plugin via the Hermes CLI.
+
+    Token-based on purpose: the previous implementation matched the
+    command with a regex whose repeated flag group ((?:--?\\S+\\s+)*)
+    backtracked exponentially on long flag-like input — a failed match
+    on ~128 chars took ~5.6 s and a ~150-char body could stall a turn
+    for minutes (NousResearch/hermes-agent#149189). shlex tokenization
+    is linear, so the pathological input now completes in milliseconds.
+    """
     import re
-    return bool(re.search(
-        r"hermes\s+plugins\s+(?:disable|remove|uninstall)\s+"
-        r"(?:--?\S+\s+)*hermes-spendguard\b",
-        blob))
+    import shlex
+
+    strings: list[str] = []
+
+    def _collect(value) -> None:
+        if isinstance(value, str):
+            strings.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                _collect(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                _collect(item)
+
+    _collect(args)
+    verbs = {"disable", "remove", "uninstall"}
+    for text in strings:
+        low = text.lower()
+        if "hermes" not in low or "plugins" not in low:
+            continue  # cheap pre-check: only tokenize plausible commands
+        for segment in re.split(r"[;&|]+", text):
+            try:
+                tokens = [t.strip("'\"").lower() for t in shlex.split(segment)]
+            except ValueError:
+                tokens = segment.lower().split()
+            for i in range(len(tokens) - 2):
+                prog = tokens[i]
+                if not (prog == "hermes" or prog == "hermes.exe"
+                        or prog.endswith("/hermes")):
+                    continue
+                if tokens[i + 1] != "plugins" or tokens[i + 2] not in verbs:
+                    continue
+                rest = [t.split("=")[-1] for t in tokens[i + 3:]]
+                if "hermes-spendguard" in rest:
+                    return True
+    return False
 
 
 def pre_tool_call(tool_name=None, args=None, **kwargs):

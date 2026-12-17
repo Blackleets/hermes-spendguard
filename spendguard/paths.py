@@ -3,6 +3,13 @@
 Everything lives in the per-plugin data dir (survives `hermes plugins
 update`): a SQLite ledger + a small config file. Tests and power users can
 point SPENDGUARD_DATA_DIR somewhere else.
+
+Note on the env override (NousResearch/hermes-agent#149189): the default
+path goes through `plugin_data_dir`, which is per-profile, so profiles
+keep separate ledgers. SPENDGUARD_DATA_DIR is a deliberate, opt-in
+process-wide override — when a user sets it, every profile in that
+process shares the ledger it points at. It is unset by default and
+exists mainly for tests and single-profile power users.
 """
 
 from __future__ import annotations
