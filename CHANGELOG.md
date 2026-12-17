@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.4 — 2026-12-17
+
+Hardening pass on top of 0.1.3, before asking for re-review:
+
+- The token-based uninstall guard now also catches the plugin name
+  given as `--flag=hermes-spendguard` or as a path-like reference
+  (`./hermes-spendguard`, `…/hermes-spendguard/`), and commands with
+  prefixes (`sudo`, env assignments) or chaining (`&&`, `;`).
+  Near-misses stay allowed (`hermes-spendguard-extra`, `install`).
+  Covered by `test_disable_guard_variants`.
+- The guard stays fast on large benign arguments: a ~130 KB file
+  write that merely mentions hermes/plugins is neither blocked nor
+  slow (`test_guard_check_fast_on_large_benign_content`).
+- `prices.price_for` no longer rebuilds and re-scans normalized price
+  dicts on every provider call: the built-in table is normalized once
+  at import and pre-sorted longest-key-first (identical results).
+- `Ledger` serializes access to its shared SQLite connection with a
+  lock — accounting hooks can fire concurrently from main and
+  auxiliary calls (`test_ledger_concurrent_records`: 4 threads × 50
+  records, totals exact).
+
 ## 0.1.3 — 2026-12-17
 
 Catalog re-review fix (NousResearch/hermes-agent#149189):

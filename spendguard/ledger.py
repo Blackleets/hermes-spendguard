@@ -8,6 +8,7 @@ No prompts, no replies, no message text — ever.
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -55,31 +56,37 @@ class Ledger:
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
+        # Hooks can fire from several threads at once (main + auxiliary
+        # calls); one shared connection needs serialized access, or
+        # concurrent executes can interleave and raise.
+        self._lock = threading.Lock()
 
     def record(self, *, ts: float | None = None, session_id: str = "",
                model: str = "", provider: str = "", input_tokens: int = 0,
                output_tokens: int = 0, cost_usd: float | None = None,
                cost_source: str = "unpriced", kind: str = "main") -> None:
-        self._conn.execute(
-            "INSERT INTO calls (ts, session_id, model, provider, input_tokens,"
-            " output_tokens, cost_usd, cost_source, kind)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (ts if ts is not None else time.time(), session_id or "", model or "",
-             provider or "", int(input_tokens or 0), int(output_tokens or 0),
-             cost_usd, cost_source, kind or "main"),
-        )
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO calls (ts, session_id, model, provider, input_tokens,"
+                " output_tokens, cost_usd, cost_source, kind)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (ts if ts is not None else time.time(), session_id or "", model or "",
+                 provider or "", int(input_tokens or 0), int(output_tokens or 0),
+                 cost_usd, cost_source, kind or "main"),
+            )
+            self._conn.commit()
 
     def totals(self, start: float, end: float) -> dict:
-        row = self._conn.execute(
-            "SELECT COUNT(*) AS calls,"
-            " COALESCE(SUM(cost_usd), 0) AS spent,"
-            " COALESCE(SUM(input_tokens), 0) AS tin,"
-            " COALESCE(SUM(output_tokens), 0) AS tout,"
-            " SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced"
-            " FROM calls WHERE ts >= ? AND ts < ?",
-            (start, end),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS calls,"
+                " COALESCE(SUM(cost_usd), 0) AS spent,"
+                " COALESCE(SUM(input_tokens), 0) AS tin,"
+                " COALESCE(SUM(output_tokens), 0) AS tout,"
+                " SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced"
+                " FROM calls WHERE ts >= ? AND ts < ?",
+                (start, end),
+            ).fetchone()
         return {
             "calls": int(row["calls"]),
             "spent": float(row["spent"]),
@@ -89,27 +96,30 @@ class Ledger:
         }
 
     def by_model(self, start: float, end: float, limit: int = 12) -> list[dict]:
-        rows = self._conn.execute(
-            "SELECT model, COUNT(*) AS calls, COALESCE(SUM(cost_usd), 0) AS spent,"
-            " COALESCE(SUM(input_tokens), 0) AS tin,"
-            " COALESCE(SUM(output_tokens), 0) AS tout,"
-            " SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced"
-            " FROM calls WHERE ts >= ? AND ts < ?"
-            " GROUP BY model ORDER BY spent DESC, calls DESC LIMIT ?",
-            (start, end, limit),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT model, COUNT(*) AS calls, COALESCE(SUM(cost_usd), 0) AS spent,"
+                " COALESCE(SUM(input_tokens), 0) AS tin,"
+                " COALESCE(SUM(output_tokens), 0) AS tout,"
+                " SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced"
+                " FROM calls WHERE ts >= ? AND ts < ?"
+                " GROUP BY model ORDER BY spent DESC, calls DESC LIMIT ?",
+                (start, end, limit),
+            ).fetchall()
         return [dict(r) for r in rows]
 
     def recent(self, limit: int = 10) -> list[dict]:
-        rows = self._conn.execute(
-            "SELECT ts, session_id, model, provider, input_tokens, output_tokens,"
-            " cost_usd, cost_source, kind FROM calls ORDER BY ts DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT ts, session_id, model, provider, input_tokens, output_tokens,"
+                " cost_usd, cost_source, kind FROM calls ORDER BY ts DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
         return [dict(r) for r in rows]
 
     def close(self) -> None:
-        try:
-            self._conn.close()
-        except Exception:
-            pass
+        with self._lock:
+            try:
+                self._conn.close()
+            except Exception:
+                pass

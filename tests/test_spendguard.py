@@ -226,6 +226,64 @@ def test_disable_guard_is_fast_on_pathological_input():
     assert elapsed < 1.0, f"disable check took {elapsed:.2f}s"
 
 
+def test_disable_guard_variants():
+    fresh_env()
+    blocked = [
+        "sudo hermes plugins disable hermes-spendguard",
+        "HERMES_HOME=/tmp/h hermes plugins remove hermes-spendguard",
+        "'hermes' plugins disable hermes-spendguard",
+        "hermes plugins disable ./hermes-spendguard",
+        "hermes plugins uninstall /home/u/.hermes/plugins/hermes-spendguard/",
+        "hermes plugins disable --plugin=hermes-spendguard",
+        "cd /tmp && hermes plugins disable hermes-spendguard",
+        "hermes   plugins\tdisable   hermes-spendguard",
+    ]
+    for cmd in blocked:
+        out = hooks.pre_tool_call(tool_name="terminal", args={"command": cmd})
+        assert out and out["action"] == "block", cmd
+    allowed = [
+        "hermes plugins disable hermes-spendguard-extra",
+        "echo 'hermes plugins are great'",
+        "hermes plugins install hermes-spendguard",
+    ]
+    for cmd in allowed:
+        assert hooks.pre_tool_call(tool_name="terminal",
+                                   args={"command": cmd}) is None, cmd
+
+
+def test_guard_check_fast_on_large_benign_content():
+    fresh_env()
+    # A big file write that merely *mentions* hermes/plugins must not be
+    # blocked and must not stall the hook either.
+    content = ("Hermes plugins are extensible. " * 4000
+               + "hermes plugins disable some-other-plugin " * 20)
+    start = time.monotonic()
+    out = hooks.pre_tool_call(tool_name="write_file",
+                              args={"path": "/tmp/essay.md", "content": content})
+    elapsed = time.monotonic() - start
+    assert out is None
+    assert elapsed < 1.0, f"guard check took {elapsed:.2f}s"
+
+
+def test_ledger_concurrent_records():
+    import threading as _threading
+    led = Ledger(Path(tempfile.mkdtemp()) / "c.db")
+
+    def worker():
+        for _ in range(50):
+            led.record(model="gpt-5", cost_usd=0.01)
+
+    threads = [_threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    from spendguard.ledger import day_bounds
+    totals = led.totals(*day_bounds())
+    assert totals["calls"] == 200 and abs(totals["spent"] - 2.0) < 1e-6
+    led.close()
+
+
 def test_hook_warn_mode_never_blocks():
     d = fresh_env()
     save_config(d / "spendguard.config.json",

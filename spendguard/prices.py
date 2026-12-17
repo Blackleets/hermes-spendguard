@@ -56,6 +56,22 @@ def normalize(model: str) -> str:
     return m.replace(".", "-").replace("_", "-")
 
 
+# Normalized built-in table, computed once at import: price_for runs on
+# every provider call, so it must not rebuild dicts or re-scan the whole
+# table per call. Keys are pre-sorted longest-first for the prefix scan.
+_NORM_TABLE: dict[str, tuple[float, float]] = {normalize(k): v for k, v in PRICE_TABLE.items()}
+_KEYS_LONGEST_FIRST: list[str] = sorted(_NORM_TABLE, key=len, reverse=True)
+
+
+def _lookup(norm: str, norm_table: dict, keys_longest_first: list[str]):
+    if norm in norm_table:
+        return norm_table[norm]
+    for key in keys_longest_first:
+        if norm.startswith(key + "-"):
+            return norm_table[key]
+    return None
+
+
 def price_for(model: str, overrides: dict | None = None) -> tuple[tuple[float, float], str] | None:
     """Look up (input, output) USD per 1M tokens for a model.
 
@@ -67,17 +83,15 @@ def price_for(model: str, overrides: dict | None = None) -> tuple[tuple[float, f
     norm = normalize(model)
     if not norm:
         return None
-    for source, table in (("override", overrides or {}), ("table", PRICE_TABLE)):
-        norm_table = {normalize(k): v for k, v in table.items()}
-        if norm in norm_table:
-            return norm_table[norm], source
-        best = None
-        for key, val in norm_table.items():
-            if norm.startswith(key + "-") or norm == key:
-                if best is None or len(key) > len(best[0]):
-                    best = (key, val)
-        if best is not None:
-            return best[1], source
+    if overrides:
+        norm_overrides = {normalize(k): v for k, v in overrides.items()}
+        found = _lookup(norm, norm_overrides,
+                        sorted(norm_overrides, key=len, reverse=True))
+        if found is not None:
+            return found, "override"
+    found = _lookup(norm, _NORM_TABLE, _KEYS_LONGEST_FIRST)
+    if found is not None:
+        return found, "table"
     return None
 
 

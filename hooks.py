@@ -202,7 +202,10 @@ def _command_disables_spendguard(args) -> bool:
                     continue
                 if tokens[i + 1] != "plugins" or tokens[i + 2] not in verbs:
                     continue
-                rest = [t.split("=")[-1] for t in tokens[i + 3:]]
+                # Accept the name bare, as --flag=hermes-spendguard, or as
+                # a path-like reference (./hermes-spendguard, …/hermes-spendguard/).
+                rest = [t.split("=")[-1].rstrip("/").rsplit("/", 1)[-1]
+                        for t in tokens[i + 3:]]
                 if "hermes-spendguard" in rest:
                     return True
     return False
